@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gerador Avançado de Web Story AMP com Preview</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 20px; max-width: 900px; }
+  h1 { text-align: center; }
+  label { display: block; margin-top: 15px; font-weight: bold; }
+  input[type="text"], textarea { width: 100%; padding: 8px; margin-top: 5px; }
+  textarea { resize: vertical; height: 60px; }
+  button { margin-top: 20px; padding: 10px 20px; font-size: 1rem; cursor: pointer; }
+  .page-block { border: 1px solid #ccc; padding: 15px; margin-top: 20px; border-radius: 8px; position: relative; }
+  .page-block h3 { margin-top: 0; }
+  .remove-page { color: red; cursor: pointer; font-weight: bold; position: absolute; top: 10px; right: 10px; }
+  .pages-container { margin-top: 20px; }
+  #output { white-space: pre-wrap; background: #f4f4f4; padding: 15px; margin-top: 20px; border-radius: 8px; max-height: 200px; overflow-y: auto; }
+  img.preview { max-height: 80px; margin-top: 5px; border-radius: 6px; border: 1px solid #ccc; }
+  .flex-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .flex-row > * { flex: 1 1 200px; }
+  #previewFrame {
+    width: 100%;
+    height: 600px;
+    border: 2px solid #ccc;
+    margin-top: 20px;
+    border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+
+<h1>Gerador Avançado de Web Story AMP com Preview</h1>
+
+<label for="storyTitle">Título da História</label>
+<input type="text" id="storyTitle" placeholder="Ex: 7 Segredos Para Cultivar Caladium" />
+
+<label for="publisherName">Nome do Publisher / Autor</label>
+<input type="text" id="publisherName" placeholder="Ex: André Vasconcelos" />
+
+<label for="publisherLogoFile">Logo do Publisher (upload)</label>
+<input type="file" id="publisherLogoFile" accept="image/*" />
+<img id="publisherLogoPreview" class="preview" alt="Preview do Logo" style="display:none;" />
+
+<label for="posterPortraitFile">Imagem Poster Retrato (upload)</label>
+<input type="file" id="posterPortraitFile" accept="image/*" />
+<img id="posterPortraitPreview" class="preview" alt="Preview Poster Retrato" style="display:none;" />
+
+<label for="posterSquareFile">Imagem Poster Quadrada (upload)</label>
+<input type="file" id="posterSquareFile" accept="image/*" />
+<img id="posterSquarePreview" class="preview" alt="Preview Poster Quadrado" style="display:none;" />
+
+<label for="posterLandscapeFile">Imagem Poster Paisagem (upload)</label>
+<input type="file" id="posterLandscapeFile" accept="image/*" />
+<img id="posterLandscapePreview" class="preview" alt="Preview Poster Paisagem" style="display:none;" />
+
+<div class="pages-container" id="pagesContainer">
+  <!-- Páginas serão adicionadas aqui -->
+</div>
+
+<button id="addPageBtn">+ Adicionar Página</button>
+<button id="generateBtn">Gerar Código AMP Story</button>
+<button id="downloadBtn" style="display:none;">Baixar arquivo HTML</button>
+
+<h2>Código Gerado</h2>
+<pre id="output"></pre>
+
+<h2>Preview da Web Story</h2>
+<iframe id="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+
+<script>
+  let pageCount = 0;
+  let generatedHtml = '';
+
+  function readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = e => resolve(e.target.result);
+      reader.onerror = e => reject(e);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function setupImagePreview(inputId, previewId) {
+    const input = document.getElementById(inputId);
+    const preview = document.getElementById(previewId);
+    input.addEventListener('change', () => {
+      if (input.files && input.files[0]) {
+        const url = URL.createObjectURL(input.files[0]);
+        preview.src = url;
+        preview.style.display = 'inline-block';
+      } else {
+        preview.style.display = 'none';
+        preview.src = '';
+      }
+    });
+  }
+
+  setupImagePreview('publisherLogoFile', 'publisherLogoPreview');
+  setupImagePreview('posterPortraitFile', 'posterPortraitPreview');
+  setupImagePreview('posterSquareFile', 'posterSquarePreview');
+  setupImagePreview('posterLandscapeFile', 'posterLandscapePreview');
+
+  function createPageBlock(id) {
+    const div = document.createElement('div');
+    div.className = 'page-block';
+    div.dataset.pageId = id;
+    div.innerHTML = `
+      <h3>Página ${id + 1} <span class="remove-page" title="Remover página">×</span></h3>
+      <label>Título da Página</label>
+      <input type="text" class="page-title" placeholder="Ex: Conheça o Caladium" />
+      <label>Texto da Página</label>
+      <textarea class="page-text" placeholder="Ex: O Caladium é famoso por suas folhas vibrantes..."></textarea>
+      <label>Imagem de Fundo (upload)</label>
+      <input type="file" class="page-image-file" accept="image/*" />
+      <img class="preview page-image-preview" alt="Preview da Imagem de Fundo" style="display:none;" />
+    `;
+    div.querySelector('.remove-page').addEventListener('click', () => {
+      div.remove();
+      updatePageHeaders();
+    });
+    const fileInput = div.querySelector('.page-image-file');
+    const imgPreview = div.querySelector('.page-image-preview');
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files && fileInput.files[0]) {
+        const url = URL.createObjectURL(fileInput.files[0]);
+        imgPreview.src = url;
+        imgPreview.style.display = 'inline-block';
+      } else {
+        imgPreview.style.display = 'none';
+        imgPreview.src = '';
+      }
+    });
+    return div;
+  }
+
+  function updatePageHeaders() {
+    const pages = document.querySelectorAll('.page-block');
+    pages.forEach((page, index) => {
+      page.querySelector('h3').innerHTML = `Página ${index + 1} <span class="remove-page" title="Remover página">×</span>`;
+      page.dataset.pageId = index;
+      page.querySelector('.remove-page').onclick = () => {
+        page.remove();
+        updatePageHeaders();
+      };
+    });
+  }
+
+  document.getElementById('addPageBtn').addEventListener('click', () => {
+    const container = document.getElementById('pagesContainer');
+    container.appendChild(createPageBlock(pageCount));
+    pageCount++;
+  });
+
+  function escapeHtml(text) {
+    return text.replace(/[&<>"']/g, function(m) {
+      switch (m) {
+        case '&': return '&amp;';
+        case '<': return '&lt;';
+        case '>': return '&gt;';
+        case '"': return '&quot;';
+        case "'": return '&#39;';
+        default: return m;
+      }
+    });
+  }
+
+  async function getImageData(inputFileElement, previewImgElement) {
+    if (inputFileElement.files && inputFileElement.files[0]) {
+      return await readFileAsDataURL(inputFileElement.files[0]);
+    } else if (previewImgElement.src) {
+      return previewImgElement.src;
+    } else {
+      return '';
+    }
+  }
+
+  document.getElementById('generateBtn').addEventListener('click', async () => {
+    const storyTitle = document.getElementById('storyTitle').value.trim() || 'Título da História';
+    const publisherName = document.getElementById('publisherName').value.trim() || 'Nome do Publisher';
+
+    const publisherLogoInput = document.getElementById('publisherLogoFile');
+    const publisherLogoPreview = document.getElementById('publisherLogoPreview');
+    const posterPortraitInput = document.getElementById('posterPortraitFile');
+    const posterPortraitPreview = document.getElementById('posterPortraitPreview');
+    const posterSquareInput = document.getElementById('posterSquareFile');
+    const posterSquarePreview = document.getElementById('posterSquarePreview');
+    const posterLandscapeInput = document.getElementById('posterLandscapeFile');
+    const posterLandscapePreview = document.getElementById('posterLandscapePreview');
+
+    const publisherLogo = await getImageData(publisherLogoInput, publisherLogoPreview) || 'https://via.placeholder.com/50';
+    const posterPortrait = await getImageData(posterPortraitInput, posterPortraitPreview) || publisherLogo;
+    const posterSquare = await getImageData(posterSquareInput, posterSquarePreview) || publisherLogo;
+    const posterLandscape = await getImageData(posterLandscapeInput, posterLandscapePreview) || publisherLogo;
+
+    const pages = document.querySelectorAll('.page-block');
+    if (pages.length === 0) {
+      alert('Adicione pelo menos uma página!');
+      return;
+    }
+
+    let html = `<!doctype html>
+<html ⚡ lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(storyTitle)}</title>
+  <link rel="canonical" href="self.html" />
+  <meta name="viewport" content="width=device-width,minimum-scale=1,initial-scale=1" />
+  <style amp-boilerplate>body{-webkit-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-moz-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-ms-animation:-amp-start 8s steps(1,end) 0s 1 normal both;animation:-amp-start 8s steps(1,end) 0s 1 normal both}@-webkit-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-moz-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-ms-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}</style>
+  <noscript><style amp-boilerplate>body{-webkit-animation:none;-moz-animation:none;-ms-animation:none;animation:none}</style></noscript>
+  <script async src="https://cdn.ampproject.org/v0.js"></script>
+  <script async custom-element="amp-story" src="https://cdn.ampproject.org/v0/amp-story-1.0.js"></script>
+  <style amp-custom>
+    body { margin:0; font-family: Arial, sans-serif; }
+    .title-stories { font-size: 2.5rem; font-weight: bold; color: white; text-shadow: 0 0 10px rgba(0,0,0,0.7); margin: 0 10px; }
+    .title-stories-h2 { font-size: 2rem; font-weight: bold; color: white; text-shadow: 0 0 8px rgba(0,0,0,0.7); margin: 0 10px 10px 10px; }
+    .description-stories { font-size: 1.2rem; color: white; text-shadow: 0 0 6px rgba(0,0,0,0.7); margin: 0 10px 20px 10px; }
+    .small { font-size: 1rem; color: white; text-shadow: 0 0 5px rgba(0,0,0,0.7); margin: 0 10px; display: block; margin-top: 10px; }
+    .webstories_logo { border-radius: 50%; margin: 10px; }
+    .grid-layer_container { padding: 20px; }
+    .grid-layer_box { background: rgba(0,0,0,0.4); border-radius: 10px; padding: 15px; max-width: 90%; margin: auto; }
+  </style>
+</head>
+<body>
+
+<amp-story standalone
+    title="${escapeHtml(storyTitle)}"
+    publisher="${escapeHtml(publisherName)}"
+    publisher-logo-src="${publisherLogo}"
+    poster-portrait-src="${posterPortrait}"
+    poster-square-src="${posterSquare}"
+    poster-landscape-src="${posterLandscape}">
+
+    <!-- Página de abertura -->
+    <amp-story-page id="page-intro" auto-advance-after="10s">
+        <amp-story-grid-layer template="fill">
+            <amp-img class="background-story"
+                src="${posterPortrait}"
+                width="1080"
+                height="1440"
+                alt="${escapeHtml(storyTitle)}"
+                layout="responsive">
+            </amp-img>
+        </amp-story-grid-layer>
+
+        <amp-story-grid-layer template="thirds">
+            <amp-img class="webstories_logo"
+                layout="responsive"
+                src="${publisherLogo}"
+                width="50"
+                height="50"
+                alt="Logo">
+            </amp-img>
+        </amp-story-grid-layer>
+
+        <amp-story-grid-layer template="vertical" class="grid-layer_container">
+            <div class="grid-layer_box">
+                <h1 class="title-stories">${escapeHtml(storyTitle)}</h1>
+                <small class="small">Por: ${escapeHtml(publisherName)}</small>
+            </div>
+        </amp-story-grid-layer>
+    </amp-story-page>
+`;
+
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      const title = page.querySelector('.page-title').value.trim() || `Título da Página ${i + 1}`;
+      const text = page.querySelector('.page-text').value.trim() || '';
+      const fileInput = page.querySelector('.page-image-file');
+      let imageData = '';
+
+      if (fileInput.files && fileInput.files[0]) {
+        imageData = await readFileAsDataURL(fileInput.files[0]);
+      } else {
+        const previewImg = page.querySelector('.page-image-preview');
+        imageData = previewImg.src || posterPortrait;
+      }
+
+      html += `
+    <amp-story-page id="page-${i + 1}" auto-advance-after="10s">
+        <amp-story-grid-layer template="fill">
+            <amp-img class="background-story"
+                animate-in="fade-in"
+                src="${imageData}"
+                alt="${escapeHtml(title)}"
+                layout="fill">
+            </amp-img>
+        </amp-story-grid-layer>
+
+        <amp-story-grid-layer template="thirds">
+            <amp-img class="webstories_logo"
+                layout="responsive"
+                src="${publisherLogo}"
+                width="50"
+                height="50"
+                alt="Logo">
+            </amp-img>
+        </amp-story-grid-layer>
+
+        <amp-story-grid-layer template="vertical" class="grid-layer_container">
+            <div class="grid-layer_box">
+                <h2 animate-in="whoosh-in-right" class="title-stories-h2">${escapeHtml(title)}</h2>
+                <p animate-in="whoosh-in-left" class="description-stories">${escapeHtml(text)}</p>
+            </div>
+        </amp-story-grid-layer>
+    </amp-story-page>
+`;
+    }
+
+    html += `
+</amp-story>
+</body>
+</html>`;
+
+    generatedHtml = html;
+    document.getElementById('output').textContent = html;
+
+    // Atualiza o iframe preview
+    const previewFrame = document.getElementById('previewFrame');
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    previewFrame.src = url;
+
+    document.getElementById('downloadBtn').style.display = 'inline-block';
+  });
+
+  document.getElementById('downloadBtn').addEventListener('click', () => {
+    if (!generatedHtml) {
+      alert('Gere o código primeiro!');
+      return;
+    }
+    const blob = new Blob([generatedHtml], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'webstory.html';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 0);
+  });
+
+  // Inicializa com uma página para facilitar
+  document.getElementById('addPageBtn').click();
+</script>
+
+</body>
+</html>
